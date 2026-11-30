@@ -15,6 +15,7 @@ export interface ScheduleInput {
   month: string
   calendar?: CalendarOverrides
   nightQuotaPeople?: string[]
+  relaxed?: boolean
   people: Person[]
   previous: Assignment[]
   previousLeave?: Leave[]
@@ -31,6 +32,7 @@ export interface MonthRecord {
   leave: Leave[]
   calendar: CalendarOverrides
   status: 'draft' | 'actual'
+  relaxed?: boolean
   issues?: Issue[]
 }
 export const monthlyNightQuota = { min: 5, max: 7 }

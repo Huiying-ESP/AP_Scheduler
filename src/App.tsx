@@ -42,14 +42,15 @@ function blankNext(actual: MonthRecord): MonthRecord {
 }
 function asInput(record: MonthRecord, nightQuotaPeople: string[], previous?: MonthRecord): ScheduleInput {
   const previousIds = new Set(previous?.people.map(person => person.id))
-  return {month:record.month,nightQuotaPeople,calendar:record.calendar,people:record.people,previous:previous?.assignments ?? [],previousLeave:previous?.leave,
+  return {month:record.month,relaxed:record.relaxed,nightQuotaPeople,calendar:record.calendar,people:record.people,previous:previous?.assignments ?? [],previousLeave:previous?.leave,
     previousPeople:[...previousIds], leave:record.leave,locked:record.assignments.filter(item => item.locked)}
 }
 
 const quotaStorageKey = 'ap-scheduler-night-quota-people'
-function readQuotaPeople(): string[] {
+const requiredQuotaKey = 'ap-scheduler-required-night-quota'
+function readQuotaPeople(key: string): string[] {
   try {
-    const saved: unknown = JSON.parse(localStorage.getItem(quotaStorageKey) ?? '[]')
+    const saved: unknown = JSON.parse(localStorage.getItem(key) ?? '[]')
     return Array.isArray(saved) ? saved.filter((id): id is string => typeof id === 'string') : []
   } catch {
     return []
@@ -57,7 +58,8 @@ function readQuotaPeople(): string[] {
 }
 
 export default function App() {
-  const [nightQuotaPeople,setNightQuotaPeople] = useState(readQuotaPeople)
+  const [customQuotaPeople,setNightQuotaPeople] = useState(() => readQuotaPeople(quotaStorageKey))
+  const [defaultQuotaPeople,setDefaultQuotaPeople] = useState(() => readQuotaPeople(requiredQuotaKey))
   const [nightQuotaDraft,setNightQuotaDraft] = useState<string[]>()
   const [records,setRecords] = useState<MonthRecord[]>([])
   const [selection,setSelection] = useState<{month:string;status:MonthRecord['status']}>()
@@ -87,6 +89,20 @@ export default function App() {
 
   const record = records.find(item => item.month === selection?.month && item.status === selection.status)
   const previous = records.find(item => record && item.month === nextMonth(record.month,-1) && item.status === 'actual')
+  const templateQuotaPeople = (previous?.people ?? record?.people ?? [])
+    .filter(person => person.excelColumn === 7 || person.excelColumn === 8).map(person => person.id)
+  const requiredQuotaPeople = defaultQuotaPeople.length ? defaultQuotaPeople : templateQuotaPeople
+  const nightQuotaPeople = useMemo(() => [...new Set([...requiredQuotaPeople,...customQuotaPeople])],
+    [requiredQuotaPeople,customQuotaPeople])
+  useEffect(() => {
+    if (defaultQuotaPeople.length || templateQuotaPeople.length !== 2) return
+    try {
+      localStorage.setItem(requiredQuotaKey,JSON.stringify(templateQuotaPeople))
+      setDefaultQuotaPeople(templateQuotaPeople)
+    } catch {
+      // The template can still supply defaults when browser storage is unavailable.
+    }
+  },[defaultQuotaPeople,templateQuotaPeople])
   const dates = useMemo(() => record ? monthDates(record.month) : [],[record])
   const issues = useMemo(() => record ? validateSchedule(asInput(record,nightQuotaPeople,previous),record.assignments) : [],[record,previous,nightQuotaPeople])
   const assignments = new Map(record?.assignments.map(item => [cellKey(item),item]))
@@ -171,9 +187,9 @@ export default function App() {
       try {
         if (!data.result) throw new Error(data.error ?? '计算没有返回结果')
         const {result} = data
-        await persist({...record,assignments:result.assignments,issues:result.issues})
+        await persist({...record,assignments:result.assignments,issues:result.issues,relaxed:result.relaxed})
         setMessage(result.status === 'valid'
-          ? `生成结束 · 班表通过校验${result.optimal ? '，已找到最优方案' : ''}。`
+          ? `生成结束 · 班表通过校验${result.relaxed ? '（次要轮休条件已放宽）' : ''}${result.optimal ? '，已找到最优方案' : ''}。`
           : `生成结束 · ${result.status === 'infeasible' ? '当前条件下没有合规方案' : '限时内未找到合规方案'}，已保存可编辑草稿。`)
       } catch(error) { report(error) }
       finally { finish() }
@@ -231,8 +247,9 @@ export default function App() {
               : <button className="button primary" onClick={() => createNext().catch(report)}><Icon name="calendar"/>准备下月</button>}
           </div>
         </section>
-        {(message || busy || failure) && <div className={`notice ${failure ? 'error' : ''}`} role="status"><Icon name="info"/>{failure || (busy ? '正在计算排班，通常需要几秒到半分钟。' : message)}</div>}
-        <section className="metrics" aria-label="排班摘要">
+        {(message || busy || failure) && <div className={`notice ${failure ? 'error' : ''}`} role="status"><Icon name="info"/>{failure || (busy ? '正在计算排班，必要时会继续尝试放宽次要轮休条件。' : message)}</div>}
+        {record.relaxed && <p className="notice">本班表采用放宽的轮休：日班 2–6 天、休息 1–5 天，晚班可分成 1–3 晚一段。三项硬约束和晚班后休息要求继续生效。</p>}
+        <section className="metrics"  aria-label="排班摘要">
           <div><span>排班人员</span><strong>{record.people.length}<small> 人</small></strong><p>含 Team Leader</p></div>
           <div><span>已安排班次</span><strong>{record.assignments.length}<small> / {dates.reduce((sum,date) => sum+slotsFor(date).length,0)}</small></strong><p>包含锁定班次</p></div>
           <div><span>月标准工时</span><strong>{weekdayCount*8}<small> 小时</small></strong><p>{weekdayCount} 个工作日</p></div>
@@ -333,9 +350,9 @@ export default function App() {
     </Dialog>}
     {nightQuotaDraft && record && <Dialog title="晚班配额" onClose={() => setNightQuotaDraft(undefined)}>
       <div className="dialog-content">
-        <p>选中的调度员每月各排 5–7 次晚班。设置保存在当前浏览器，后续月份继续使用。</p>
+        <p>默认人员取首次识别到的原模板 G、H 列。所选人员每月各排 5–7 次晚班，设置保存在当前浏览器。</p>
         {record.people.filter(person => person.group !== 'leader').map(person =>
-          <label className="check-field" key={person.id}><input type="checkbox" checked={nightQuotaDraft.includes(person.id)}
+          <label className="check-field" key={person.id}><input type="checkbox" checked={nightQuotaDraft.includes(person.id)} disabled={requiredQuotaPeople.includes(person.id)}
             onChange={event => setNightQuotaDraft(event.target.checked ? [...nightQuotaDraft,person.id] : nightQuotaDraft.filter(id => id !== person.id))}/>{person.name}</label>
         )}
       </div>

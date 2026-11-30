@@ -49,7 +49,7 @@ export function makeModel(input: ScheduleInput, partial: boolean, dayLimit?: num
       for (const {run, incoming} of layer.values()) {
         const outgoing: Terms = []
         for (const activity of allowed) {
-          const violation = ruleViolation(run,activity,dayIndex === 0 ? date : undefined)
+          const violation = ruleViolation(run,activity,dayIndex === 0 ? date : undefined,input.relaxed)
           if (violation && (!lock || (violation === 'switch-limit' && !partial))) continue
           const next = advanceRun(run, activity)
           const nextKey = stateKey(next)

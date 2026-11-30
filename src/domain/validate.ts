@@ -27,6 +27,7 @@ export function nightWeeks(month: string): string[][] {
 }
 
 export function nightPatterns(week: string[], input: ScheduleInput): number[] {
+  if (input.relaxed) return []
   const hasHistory = !!(input.previousPeople || input.previous.length || input.previousLeave?.length)
   const observations = week.map(date => date < `${input.month}-01`
     ? input.previous.filter(item => item.date === date && item.shift === 'night')
@@ -46,7 +47,7 @@ export function nightPatterns(week: string[], input: ScheduleInput): number[] {
 
 const ruleMessages: Record<string,string> = {
   'night-rest':'晚班结束后需要连续休息 3 天',
-  'long-rest':'普通休息轮次超过 4 天', 'short-rest':'普通休息轮次少于 2 天',
+  'long-rest':'普通休息轮次超过上限', 'short-rest':'普通休息轮次少于 2 天',
   'long-work':'连续上班超出上限', 'short-work':'连续上班少于该班种要求',
   'switch-limit':'连续上班轮次最多换班一次',
   switch:'连续上班期间只能在早班执行与中班辅助之间切换',
@@ -93,7 +94,7 @@ export function validateSchedule(input: ScheduleInput, assignments: Assignment[]
     let run = initialRun(input, person.id)
     for (const date of dates) {
       const activity = activities.get(cellKey({date,person:person.id})) ?? 'rest'
-      const violation = ruleViolation(run, activity,date === dates[0] ? date : undefined)
+      const violation = ruleViolation(run, activity,date === dates[0] ? date : undefined,input.relaxed)
       if (violation && (violation === 'switch-limit' || !locks.has(cellKey({date,person:person.id})))) {
         say(date, violation, ruleMessages[violation], person.id)
       }

@@ -30,19 +30,19 @@ export function activityMap(assignments: Assignment[], leave: Leave[]): Map<stri
   return result
 }
 
-export function ruleViolation(run: Run | undefined, next: Activity, firstDay?: string): string | undefined {
+export function ruleViolation(run: Run | undefined, next: Activity, firstDay?: string, relaxed = false): string | undefined {
   if (!run) return
   const off = isOff(run.activity)
   const nextOff = isOff(next)
   if (!nextOff && ((off && run.nightRest > 0) || (run.activity === 'night' && next !== 'night'))) return 'night-rest'
-  if (off && nextOff && !run.leave && next !== 'leave' && run.length >= 4) return 'long-rest'
-  if (off && !nextOff && !run.leave && run.length < 2) return 'short-rest'
-  if (nextOff && !off && !run.startedAfterLeave && next !== 'leave' && run.length < (run.activity === 'night' ? 2 : 3)
+  if (off && nextOff && !run.leave && next !== 'leave' && run.length >= (relaxed ? 5 : 4)) return 'long-rest'
+  if (!relaxed && off && !nextOff && !run.leave && run.length < 2) return 'short-rest'
+  if (nextOff && !off && !run.startedAfterLeave && next !== 'leave' && run.length < (run.activity === 'night' ? (relaxed ? 1 : 2) : (relaxed ? 2 : 3))
     && !(run.activity === 'night' && firstDay && !needsNight(firstDay))) return 'short-work'
   if (!off && !nextOff) {
     if (run.activity !== next && [run.activity, next].every(shift => shift === 'execute' || shift === 'middle') &&
       run.switches >= 1) return 'switch-limit'
-    if (run.length >= (run.activity === 'night' ? 3 : 5)) return 'long-work'
+    if (run.length >= (run.activity === 'night' ? 3 : (relaxed ? 6 : 5))) return 'long-work'
     if (run.activity !== next && ![run.activity, next].every(shift => shift === 'execute' || shift === 'middle')) return 'switch'
   }
 }

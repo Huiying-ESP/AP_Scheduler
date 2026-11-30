@@ -90,3 +90,13 @@ test('monthly fairness compares all dispatcher totals when range and other score
   expect(prefersSchedule(second,first)).toBe(true)
   expect(prefersSchedule({...second,switches:5},first)).toBe(false)
 })
+
+test('relaxation allows shorter day blocks but keeps the switch cap', () => {
+  const day = (date: string, shift: 'execute' | 'middle') => ({person:'a',date,shift})
+  const first = [day('2026-12-01','execute'),day('2026-12-02','middle')]
+  const relaxed = {...input,relaxed:true}
+  expect(validateSchedule(input,first).some(issue => issue.code === 'short-work')).toBe(true)
+  expect(validateSchedule(relaxed,first).some(issue => issue.code === 'short-work')).toBe(false)
+  expect(validateSchedule(relaxed,[...first,day('2026-12-03','execute')])
+    .some(issue => issue.code === 'switch-limit')).toBe(true)
+})

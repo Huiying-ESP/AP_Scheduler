@@ -8,6 +8,8 @@ test('import, edit and lock, persist, generate, and download a conflict draft', 
   const sheet = book.addWorksheet('11月')
   sheet.getCell('C1').value = '领班'
   sheet.getCell('D1').value = '甲'
+  sheet.getCell('G1').value = '默一'
+  sheet.getCell('H1').value = '默二'
   sheet.getCell('J1').value = '乙'
   monthDates('2026-11').forEach((date,i) => {sheet.getCell(i+2,2).value = new Date(date)})
   await page.goto('./')
@@ -19,12 +21,15 @@ test('import, edit and lock, persist, generate, and download a conflict draft', 
   await page.getByRole('button',{name:'确认导入'}).click()
   await expect(page.getByRole('heading',{name:'2026 年 12 月排班'})).toBeVisible()
   await page.getByRole('button',{name:'晚班配额'}).click()
+  await expect(page.getByRole('checkbox',{name:'默一',exact:true})).toBeChecked()
+  await expect(page.getByRole('checkbox',{name:'默二',exact:true})).toBeDisabled()
   await page.getByRole('checkbox',{name:'甲',exact:true}).check()
   await page.getByRole('button',{name:'保存配额'}).click()
   await page.getByRole('button',{name:'2026-12-01 甲',exact:true}).click()
   await page.getByRole('combobox',{name:'班次',exact:true}).selectOption('execute')
   await page.getByLabel('锁定这个班次').check()
   await page.getByRole('button',{name:'保存此格'}).click()
+  await expect(page.getByRole('button',{name:'2026-12-01 甲',exact:true})).toContainText('早班执行')
   await page.reload()
   await expect(page.getByRole('button',{name:'2026-12-01 甲',exact:true})).toContainText('早班执行')
   await page.getByRole('button',{name:'晚班配额'}).click()

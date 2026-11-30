@@ -7,15 +7,26 @@ import { validateSchedule } from '../domain/validate'
 import { balanceHours } from './balance'
 import { makeModel } from './model'
 
-export interface SolveOptions { seconds?: number; wasmUrl?: string }
+export interface SolveOptions { seconds?: number; wasmUrl?: string; relaxationSeconds?: number }
 export interface SolveResult {
   status: 'valid' | 'infeasible' | 'timed-out'
   assignments: Assignment[]
   issues: Issue[]
   optimal?: boolean
+  relaxed?: boolean
 }
 
 export async function solveSchedule(input: ScheduleInput, options: SolveOptions = {}): Promise<SolveResult> {
+  const seconds = options.relaxationSeconds ?? (options.seconds === undefined ? 24 : 0)
+  const strict = await solveRules({...input,relaxed:false},options,seconds <= 0)
+  if (strict.status === 'valid' || seconds <= 0) return strict
+  const relaxed = await solveRules({...input,relaxed:true},{...options,seconds})
+  if (relaxed.status === 'valid' || relaxed.issues.length < strict.issues.length)
+    return {...relaxed,relaxed:true}
+  return {...strict,status:relaxed.status}
+}
+
+async function solveRules(input: ScheduleInput, options: SolveOptions, allowDraft = true): Promise<SolveResult> {
   const highs = await loadHighs(options.wasmUrl ? { locateFile: () => options.wasmUrl! } : undefined)
   const seconds = Math.max(0.05, options.seconds ?? 30)
   const deadline = performance.now() + seconds * 1000
@@ -111,7 +122,7 @@ export async function solveSchedule(input: ScheduleInput, options: SolveOptions 
     return {status:'valid',assignments:balanced,issues:[],optimal:optimal && balanced === assignments}
   }
   const status = initial?.Status === 'Infeasible' ? 'infeasible' : 'timed-out'
-  if (remaining() > 0.08) {
+  if (allowDraft && remaining() > 0.08) {
     const partial = makeModel(input,true)
     const attempt = run(partial.lp('draft'),remaining())
     const candidate = read(attempt,partial)
