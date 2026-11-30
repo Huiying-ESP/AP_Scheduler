@@ -2,7 +2,7 @@ import { monthDates } from '../domain/calendar'
 import { advanceRun, initialRun, isOff, ruleViolation } from '../domain/runs'
 import type { Activity, Run } from '../domain/runs'
 import { hoursSpreadLimit, rhythmCostUpper, workCostUpper } from '../domain/score'
-import { cellKey, shifts } from '../domain/types'
+import { cellKey, monthlyNightQuota, shifts } from '../domain/types'
 import type { Assignment, ScheduleInput, Shift } from '../domain/types'
 import { nightPatterns, nightWeeks, slotsFor } from '../domain/validate'
 
@@ -10,10 +10,11 @@ type Terms = string[]
 export const expression = (terms: Terms) => terms.length ? terms.map(term => /^[+-]/.test(term) ? term : '+ ' + term).join(' ') : '1 zero'
 const minus = (names: string[]) => names.map(name => `- ${name}`)
 const weight = (number: number, name: string) => `+ ${number} ${name}`
-const stateKey = (run?: Run) => run ? [run.activity, run.length, +run.leave, +run.startedAfterLeave, run.nightRest].join('_') : 'initial'
+const stateKey = (run?: Run) => run ? [run.activity, run.length, +run.leave, +run.startedAfterLeave, run.nightRest, run.switches].join('_') : 'initial'
 
 export function makeModel(input: ScheduleInput, partial: boolean, dayLimit?: number) {
-  const days = monthDates(input.month).slice(0,dayLimit)
+  const month = monthDates(input.month)
+  const days = month.slice(0,dayLimit)
   const rows: string[] = []
   const binaries: string[] = []
   const secondary: Terms = []
@@ -33,6 +34,7 @@ export function makeModel(input: ScheduleInput, partial: boolean, dayLimit?: num
   }
   for (const [personIndex, person] of people.entries()) {
     const hours: Terms = []
+    const nights: Terms = []
     const beginning = initialRun(input, person.id)
     let layer = new Map<string, {run?: Run; incoming: Terms}>([[stateKey(beginning), {run:beginning,incoming:[]}]])
     for (const [dayIndex, date] of days.entries()) {
@@ -47,7 +49,8 @@ export function makeModel(input: ScheduleInput, partial: boolean, dayLimit?: num
       for (const {run, incoming} of layer.values()) {
         const outgoing: Terms = []
         for (const activity of allowed) {
-          if (!lock && ruleViolation(run,activity,dayIndex === 0 ? date : undefined)) continue
+          const violation = ruleViolation(run,activity,dayIndex === 0 ? date : undefined)
+          if (violation && (!lock || (violation === 'switch-limit' && !partial))) continue
           const next = advanceRun(run, activity)
           const nextKey = stateKey(next)
           const arc = `a${arcNumber++}`
@@ -78,8 +81,18 @@ export function makeModel(input: ScheduleInput, partial: boolean, dayLimit?: num
         work.set(`${key}:${shift}`,name)
         hours.push(weight(shifts[shift].hours,name))
         staffing.push(name)
+        if (shift === 'night') nights.push(name)
       }
       layer = nextLayer
+    }
+    if (input.nightQuotaPeople?.includes(person.id)) {
+      const fixedNights = input.locked.filter(item => item.person === person.id &&
+        item.shift === 'night' && days.includes(item.date)).length
+      constraint(nights,'<=',partial ? Math.max(monthlyNightQuota.max,fixedNights) : monthlyNightQuota.max)
+      // Give rolling prefixes a quota target so irrevocable early weeks do not leave too few nights.
+      // A failed prefix is only a heuristic failure; the complete solve independently enforces the exact minimum.
+      const minimum = Math.floor(monthlyNightQuota.min * days.length / month.length)
+      if (!partial && minimum > 0) constraint(nights,'>=',minimum)
     }
     monthlyHours.push(hours)
     if (people.length > 1) {
@@ -136,7 +149,7 @@ export function makeModel(input: ScheduleInput, partial: boolean, dayLimit?: num
   }
 
   if (!partial && dayLimit === undefined && people.length > 1) {
-    constraint(['high','- low'],'<=',Math.ceil(hoursSpreadLimit(input))-1)
+    constraint(['high','- low'],'<=',Math.floor(hoursSpreadLimit(input)))
   }
 
   // Integer coefficients preserve exact equality for the tie-break solve.

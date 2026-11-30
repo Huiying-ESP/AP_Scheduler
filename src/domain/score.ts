@@ -8,7 +8,7 @@ export const workCostUpper = (days: number) => days * 12
 export const rhythmCostUpper = (days: number, people: number) => Math.max(1,people * days * 4)
 
 export function hoursSpreadLimit(input: Pick<ScheduleInput, 'month' | 'calendar'>): number {
-  return getWorkdays(input.month, {...officialCalendar,...input.calendar}) * 8 / 5
+  return getWorkdays(input.month, {...officialCalendar,...input.calendar}) * 8 * 15 / 100
 }
 
 export function monthlyHoursDifference(hours: number[]): number {

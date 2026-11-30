@@ -14,6 +14,7 @@ export interface Leave extends PersonDay { label?: string }
 export interface ScheduleInput {
   month: string
   calendar?: CalendarOverrides
+  nightQuotaPeople?: string[]
   people: Person[]
   previous: Assignment[]
   previousLeave?: Leave[]
@@ -32,4 +33,6 @@ export interface MonthRecord {
   status: 'draft' | 'actual'
   issues?: Issue[]
 }
+export const monthlyNightQuota = { min: 5, max: 7 }
+
 export const cellKey = ({ date, person }: PersonDay) => `${date}:${person}`

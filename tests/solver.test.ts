@@ -26,9 +26,21 @@ test('month solver returns an independently valid schedule', async () => {
   expect(validateSchedule(input,result.assignments)).toEqual([])
 }, 30000)
 
-test('the complete solver model enforces an integer bound strictly below 20%', () => {
+test('the complete solver model enforces the inclusive 15% bound', () => {
   const calendar = Object.fromEntries(monthDates(input.month).map((date,index) => [date,index < 20]))
   const schedule = {...input,calendar}
-  expect(makeModel(schedule,false).lp('feasible')).toMatch(/: \+ high - low <= 31\n/)
+  expect(makeModel(schedule,false).lp('feasible')).toMatch(/: \+ high - low <= 24\n/)
   expect(makeModel(schedule,true).lp('draft')).not.toMatch(/: \+ high - low <= /)
 })
+
+test('monthly solver applies both personal night quotas', async () => {
+  const schedule = {...input,month:'2026-12',nightQuotaPeople:['h4','h5']}
+  const result = await solveSchedule(schedule,{seconds:35})
+  expect(result.status).toBe('valid')
+  expect(validateSchedule(schedule,result.assignments)).toEqual([])
+  for (const person of schedule.nightQuotaPeople) {
+    const count = result.assignments.filter(item => item.person === person && item.shift === 'night').length
+    expect(count).toBeGreaterThanOrEqual(5)
+    expect(count).toBeLessThanOrEqual(7)
+  }
+},40000)

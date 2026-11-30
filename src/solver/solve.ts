@@ -59,9 +59,23 @@ export async function solveSchedule(input: ScheduleInput, options: SolveOptions 
   }
   if (seed.length && !validateSchedule(input,seed,{ignoreHoursSpread:true}).length) {
     const seedBalanceDeadline = Math.min(optimizationDeadline,performance.now() + 3000)
-    seed = balanceHours(input,seed,() => performance.now() >= seedBalanceDeadline)
+    seed = balanceHours(input,seed,() => performance.now() >= seedBalanceDeadline,true)
   }
   let issues = validateSchedule(input,seed)
+  if (issues.length === 1 && issues[0].code === 'hours-spread' && remaining() > 1) {
+    // Repair the complete incumbent with a smaller model before restarting the whole month.
+    const frozenThrough = dates[Math.floor(dates.length / 2) - 1]
+    const locks = [...input.locked,...seed.filter(item => !item.locked && item.date <= frozenThrough)]
+    const repair = makeModel({...input,locked:locks},false)
+    const result = run(repair.lp('feasible'),Math.min(4,remaining() * 0.25))
+    const candidate = read(result,repair).map(item => ({
+      ...item,locked:input.locked.some(lock => cellKey(lock) === cellKey(item)),
+    }))
+    if (!validateSchedule(input,candidate).length) {
+      seed = candidate
+      issues = []
+    }
+  }
   const initial = issues.length && remaining() > 0.01 ? run(model.lp('feasible'),remaining() * 0.8) : undefined
   let assignments = seed.length ? seed : [...input.locked]
   issues = validateSchedule(input,assignments)

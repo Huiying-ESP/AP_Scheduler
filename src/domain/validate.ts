@@ -1,7 +1,7 @@
 import { addDays, isWeekday, monthDates, needsNight, weekday } from './calendar'
 import { activityMap, advanceRun, initialRun, ruleViolation } from './runs'
 import { hoursSpreadLimit } from './score'
-import { cellKey, shifts } from './types'
+import { cellKey, monthlyNightQuota, shifts } from './types'
 import type { Assignment, Group, Issue, ScheduleInput, Shift } from './types'
 
 export interface Slot { shift: Shift; group?: Group }
@@ -48,6 +48,7 @@ const ruleMessages: Record<string,string> = {
   'night-rest':'晚班结束后需要连续休息 3 天',
   'long-rest':'普通休息轮次超过 4 天', 'short-rest':'普通休息轮次少于 2 天',
   'long-work':'连续上班超出上限', 'short-work':'连续上班少于该班种要求',
+  'switch-limit':'连续上班轮次最多换班一次',
   switch:'连续上班期间只能在早班执行与中班辅助之间切换',
 }
 export function validateSchedule(input: ScheduleInput, assignments: Assignment[], {ignoreHoursSpread = false} = {}): Issue[] {
@@ -93,7 +94,7 @@ export function validateSchedule(input: ScheduleInput, assignments: Assignment[]
     for (const date of dates) {
       const activity = activities.get(cellKey({date,person:person.id})) ?? 'rest'
       const violation = ruleViolation(run, activity,date === dates[0] ? date : undefined)
-      if (violation && !locks.has(cellKey({date,person:person.id}))) {
+      if (violation && (violation === 'switch-limit' || !locks.has(cellKey({date,person:person.id})))) {
         say(date, violation, ruleMessages[violation], person.id)
       }
       run = advanceRun(run, activity)
@@ -110,6 +111,12 @@ export function validateSchedule(input: ScheduleInput, assignments: Assignment[]
       return first.size <= 1 && second.size <= 1 && [...first].every(person => !second.has(person))
     })) say(week.find(date => date.startsWith(input.month))!, 'night-week', '当周晚班须由两人分担连续 2 晚和 3 晚')
   }
+  for (const person of input.people.filter(person => person.group !== 'leader' && input.nightQuotaPeople?.includes(person.id))) {
+    const nights = assignments.filter(item => item.person === person.id && item.shift === 'night' && dates.includes(item.date)).length
+    if (nights < monthlyNightQuota.min || nights > monthlyNightQuota.max) {
+      say(dates[0], 'night-quota', `全月晚班 ${nights} 次，要求 ${monthlyNightQuota.min}–${monthlyNightQuota.max} 次`, person.id)
+    }
+  }
   if (!ignoreHoursSpread) {
     const hours = new Map(input.people.filter(person => person.group !== 'leader').map(person => [person.id,0]))
     for (const item of assignments) {
@@ -119,8 +126,8 @@ export function validateSchedule(input: ScheduleInput, assignments: Assignment[]
     const totals = [...hours.values()]
     const difference = Math.max(...totals) - Math.min(...totals)
     const limit = hoursSpreadLimit(input)
-    if (totals.length > 1 && difference >= limit) {
-      say(dates[0], 'hours-spread', `全月工时差为 ${difference} 小时，必须小于 ${limit} 小时（月标准工时的 20%）`)
+    if (totals.length > 1 && difference > limit) {
+      say(dates[0], 'hours-spread', `全月工时差为 ${difference} 小时，不得超过 ${limit} 小时（月标准工时的 15%）`)
     }
   }
   return issues

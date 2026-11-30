@@ -1,5 +1,5 @@
 import { monthDates } from '../domain/calendar'
-import { scoreSchedule } from '../domain/score'
+import { hoursSpreadLimit, scoreSchedule } from '../domain/score'
 import { cellKey, shifts } from '../domain/types'
 import type { Assignment, ScheduleInput, Shift } from '../domain/types'
 import { validateSchedule } from '../domain/validate'
@@ -70,11 +70,12 @@ function promisingExchanges(input: ScheduleInput, assignments: Assignment[], exp
   return candidates.sort((a,b) => a.spread - b.spread || a.differenceChange - b.differenceChange)
 }
 
-export function balanceHours(input: ScheduleInput, initial: Assignment[], expired: () => boolean): Assignment[] {
+export function balanceHours(input: ScheduleInput, initial: Assignment[], expired: () => boolean, repairHours = false): Assignment[] {
   if (input.people.filter(person => person.group !== 'leader').length < 2) return initial
   let assignments = initial
   let current = scoreSchedule(input, assignments)
   while (!expired()) {
+    const needsHoursRepair = repairHours && current.high-current.low > hoursSpreadLimit(input)
     const occupied = new Map(assignments.map(item => [cellKey(item),item.shift]))
     let improved = false
     for (const {first,second,start,end} of promisingExchanges(input,assignments,expired)) {
@@ -85,7 +86,7 @@ export function balanceHours(input: ScheduleInput, initial: Assignment[], expire
         return occupied.get(cellKey({date:item.date,person:partner})) === item.shift ? item : {...item,person:partner}
       })
       const score = scoreSchedule(input,candidate)
-      if (score.switches > current.switches || score.rhythmScore < current.rhythmScore || validateSchedule(input,candidate,{ignoreHoursSpread:true}).length) continue
+      if ((!needsHoursRepair && (score.switches > current.switches || score.rhythmScore < current.rhythmScore)) || validateSchedule(input,candidate,{ignoreHoursSpread:true}).length) continue
       assignments = candidate
       current = score
       improved = true

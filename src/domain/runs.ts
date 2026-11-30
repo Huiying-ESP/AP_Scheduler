@@ -9,6 +9,7 @@ export interface Run {
   leave: boolean
   startedAfterLeave: boolean
   nightRest: number
+  switches: number
 }
 export const isOff = (activity: Activity) => activity === 'rest' || activity === 'leave'
 
@@ -39,8 +40,10 @@ export function ruleViolation(run: Run | undefined, next: Activity, firstDay?: s
   if (nextOff && !off && !run.startedAfterLeave && next !== 'leave' && run.length < (run.activity === 'night' ? 2 : 3)
     && !(run.activity === 'night' && firstDay && !needsNight(firstDay))) return 'short-work'
   if (!off && !nextOff) {
+    if (run.activity !== next && [run.activity, next].every(shift => shift === 'execute' || shift === 'middle') &&
+      run.switches >= 1) return 'switch-limit'
     if (run.length >= (run.activity === 'night' ? 3 : 5)) return 'long-work'
-    if (run.activity !== next && !([run.activity, next].every(shift => shift === 'execute' || shift === 'middle'))) return 'switch'
+    if (run.activity !== next && ![run.activity, next].every(shift => shift === 'execute' || shift === 'middle')) return 'switch'
   }
 }
 
@@ -50,6 +53,7 @@ export function advanceRun(run: Run | undefined, next: Activity): Run {
   const continuing = continuation && (nextOff || run.activity === next || [run.activity,next].every(shift => shift === 'execute' || shift === 'middle'))
   return {
     activity: next,
+    switches: continuing && !nextOff ? Math.min(1, run.switches + Number(run.activity !== next)) : 0,
     length: continuing ? Math.min(run.length + 1, 6) : 1,
     leave: nextOff && (next === 'leave' || !!(continuing && run.leave)),
     startedAfterLeave: !nextOff && (continuing ? run.startedAfterLeave : run?.activity === 'leave'),

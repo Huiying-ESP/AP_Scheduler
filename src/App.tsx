@@ -40,13 +40,25 @@ function Dialog({title,onClose,children}:{title:string;onClose:()=>void;children
 function blankNext(actual: MonthRecord): MonthRecord {
   return {month:nextMonth(actual.month),people:actual.people,assignments:[],leave:[],calendar:{},status:'draft'}
 }
-function asInput(record: MonthRecord, previous?: MonthRecord): ScheduleInput {
+function asInput(record: MonthRecord, nightQuotaPeople: string[], previous?: MonthRecord): ScheduleInput {
   const previousIds = new Set(previous?.people.map(person => person.id))
-  return {month:record.month,calendar:record.calendar,people:record.people,previous:previous?.assignments ?? [],previousLeave:previous?.leave,
+  return {month:record.month,nightQuotaPeople,calendar:record.calendar,people:record.people,previous:previous?.assignments ?? [],previousLeave:previous?.leave,
     previousPeople:[...previousIds], leave:record.leave,locked:record.assignments.filter(item => item.locked)}
 }
 
+const quotaStorageKey = 'ap-scheduler-night-quota-people'
+function readQuotaPeople(): string[] {
+  try {
+    const saved: unknown = JSON.parse(localStorage.getItem(quotaStorageKey) ?? '[]')
+    return Array.isArray(saved) ? saved.filter((id): id is string => typeof id === 'string') : []
+  } catch {
+    return []
+  }
+}
+
 export default function App() {
+  const [nightQuotaPeople,setNightQuotaPeople] = useState(readQuotaPeople)
+  const [nightQuotaDraft,setNightQuotaDraft] = useState<string[]>()
   const [records,setRecords] = useState<MonthRecord[]>([])
   const [selection,setSelection] = useState<{month:string;status:MonthRecord['status']}>()
   const [preview,setPreview] = useState<ImportPreview>()
@@ -76,12 +88,12 @@ export default function App() {
   const record = records.find(item => item.month === selection?.month && item.status === selection.status)
   const previous = records.find(item => record && item.month === nextMonth(record.month,-1) && item.status === 'actual')
   const dates = useMemo(() => record ? monthDates(record.month) : [],[record])
-  const issues = useMemo(() => record ? validateSchedule(asInput(record,previous),record.assignments) : [],[record,previous])
+  const issues = useMemo(() => record ? validateSchedule(asInput(record,nightQuotaPeople,previous),record.assignments) : [],[record,previous,nightQuotaPeople])
   const assignments = new Map(record?.assignments.map(item => [cellKey(item),item]))
   const leave = new Map(record?.leave.map(item => [cellKey(item),item]))
   const hours = new Map(record?.people.map(person => [person.id,0]))
   for (const item of record?.assignments ?? []) hours.set(item.person,(hours.get(item.person) ?? 0)+shifts[item.shift].hours)
-  const score = record && record.assignments.length > 0 && record.status === 'draft' ? scoreSchedule(asInput(record,previous),record.assignments) : undefined
+  const score = record && record.assignments.length > 0 && record.status === 'draft' ? scoreSchedule(asInput(record,nightQuotaPeople,previous),record.assignments) : undefined
   const missing = issues.filter(problem => problem.code === 'coverage').length
   const weekdayCount = record ? getWorkdays(record.month,{...officialCalendar,...record.calendar}) : 0
 
@@ -166,7 +178,7 @@ export default function App() {
       } catch(error) { report(error) }
       finally { finish() }
     }
-    instance.postMessage({id:1,input:asInput(record,previous)})
+    instance.postMessage({id:1,input:asInput(record,nightQuotaPeople,previous)})
   }
   async function exportFile() {
     if (!record) return
@@ -226,14 +238,14 @@ export default function App() {
           <div><span>月标准工时</span><strong>{weekdayCount*8}<small> 小时</small></strong><p>{weekdayCount} 个工作日</p></div>
           <div><span>待补岗位</span><strong className={missing ? 'attention' : ''}>{missing}<small> 个</small></strong><p>{issues.length-missing} 项其他规则问题</p></div>
         </section>
-        {record && score && <div className="score-strip">{!issues.length && <><strong>排班评分 {score.score.toFixed(1)}</strong><span>工时均衡 {score.balanceScore.toFixed(1)}</span><span>轮休规律 {score.rhythmScore.toFixed(1)}</span></>}<span>个人工时 {score.low}–{score.high} 小时</span><span>工时差 {score.high-score.low} 小时 · 要求低于 {hoursSpreadLimit(record)} 小时</span><span>连续跨班 {score.switches} 次</span></div>}
+        {record && score && <div className="score-strip">{!issues.length && <><strong>排班评分 {score.score.toFixed(1)}</strong><span>工时均衡 {score.balanceScore.toFixed(1)}</span><span>轮休规律 {score.rhythmScore.toFixed(1)}</span></>}<span>个人工时 {score.low}–{score.high} 小时</span><span>工时差 {score.high-score.low} 小时 · 上限 {hoursSpreadLimit(record)} 小时</span><span>连续跨班 {score.switches} 次</span></div>}
         <section className="board">
           <div className="board-head">
             <div className="tabs">
               <button className={panel === 'schedule' ? 'active' : ''} onClick={() => setPanel('schedule')}>月度班表</button>
               <button className={panel === 'issues' ? 'active' : ''} onClick={() => setPanel('issues')}>排班校验 <span>{issues.length}</span></button>
             </div>
-            <div className="actions"><button className="button compact" disabled={busy} onClick={() => setCalendar(true)}><Icon name="calendar" size={15}/>工作日历</button>
+            <div className="actions"><button className="button compact" disabled={busy} onClick={() => setCalendar(true)}><Icon name="calendar" size={15}/>工作日历</button><button className="button compact" disabled={busy} onClick={() => setNightQuotaDraft(nightQuotaPeople)}>晚班配额</button>
               {record.status === 'draft' && <button className="button compact" disabled={busy || issues.length > 0} onClick={() => confirmSchedule().catch(report)}><Icon name="check" size={15}/>确认班表</button>}</div>
           </div>
           {panel === 'schedule' ? <>
@@ -318,6 +330,23 @@ export default function App() {
         </div>
         <div className="dialog-actions"><button type="button" className="button" onClick={() => setEdit(undefined)}>取消</button><button className="button primary">保存此格</button></div>
       </form>
+    </Dialog>}
+    {nightQuotaDraft && record && <Dialog title="晚班配额" onClose={() => setNightQuotaDraft(undefined)}>
+      <div className="dialog-content">
+        <p>选中的调度员每月各排 5–7 次晚班。设置保存在当前浏览器，后续月份继续使用。</p>
+        {record.people.filter(person => person.group !== 'leader').map(person =>
+          <label className="check-field" key={person.id}><input type="checkbox" checked={nightQuotaDraft.includes(person.id)}
+            onChange={event => setNightQuotaDraft(event.target.checked ? [...nightQuotaDraft,person.id] : nightQuotaDraft.filter(id => id !== person.id))}/>{person.name}</label>
+        )}
+      </div>
+      <div className="dialog-actions"><button className="button" onClick={() => setNightQuotaDraft(undefined)}>取消</button>
+        <button className="button primary" onClick={() => {
+          try {
+            localStorage.setItem(quotaStorageKey,JSON.stringify(nightQuotaDraft))
+            setNightQuotaPeople(nightQuotaDraft)
+            setNightQuotaDraft(undefined)
+          } catch (error) { report(error) }
+        }}>保存配额</button></div>
     </Dialog>}
     {calendar && record && <Dialog title="工作日历" onClose={() => setCalendar(false)}>
       <div className="dialog-content"><p>当月标准工时 {weekdayCount*8} 小时。点击日期切换是否为工作日。</p>

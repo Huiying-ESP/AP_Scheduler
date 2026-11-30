@@ -59,20 +59,25 @@ test('a past night segment anchored to a departed worker cannot block the new ro
   expect(nightPatterns(['2026-06-30','2026-07-01','2026-07-02','2026-07-03','2026-07-04'],schedule)).toEqual([])
 })
 
-test('monthly hour spread must be strictly below 20% of the workday calendar', () => {
+test('24 hours passes a 160-hour month and 28 hours fails the 15% cap', () => {
   const people = [...input.people, {id:'b',name:'乙',group:'hkz' as const}]
-  const entries = [
-    {person:'a',date:'2026-02-02',shift:'early' as const},
-    {person:'a',date:'2026-02-03',shift:'early' as const},
-    {person:'a',date:'2026-02-04',shift:'early' as const},
-    {person:'a',date:'2026-02-05',shift:'early' as const},
-  ]
-  // Treat each February date as an explicit calendar entry to isolate the boundary.
-  const calendar = Object.fromEntries(monthDates('2026-02').map((date, index) => [date,index < 20]))
-  const standardMonth = {...input,month:'2026-02',people,calendar}
-  expect(validateSchedule(standardMonth,entries).some(issue => issue.code === 'hours-spread')).toBe(true)
-  expect(validateSchedule(standardMonth,entries.slice(0,3)).some(issue => issue.code === 'hours-spread')).toBe(false)
-  expect(validateSchedule({...standardMonth,calendar:{...calendar,'2026-02-21':true}},entries).some(issue => issue.code === 'hours-spread')).toBe(false)
+  const entries = [2,3,4].map(day => ({person:'a',date:`2026-02-0${day}`,shift:'early' as const}))
+  const calendar = Object.fromEntries(monthDates('2026-02').map((date,index) => [date,index < 20]))
+  const schedule = {...input,month:'2026-02',people,calendar}
+  expect(validateSchedule(schedule,entries).some(issue => issue.code === 'hours-spread')).toBe(false)
+  expect(validateSchedule(schedule,[{...entries[0],shift:'execute'},...entries.slice(1)]).some(issue => issue.code === 'hours-spread')).toBe(true)
+})
+
+test('a work round carries its switch count into the new month', () => {
+  const previous = [{person:'a',date:'2026-11-29',shift:'execute' as const},{person:'a',date:'2026-11-30',shift:'middle' as const}]
+  const repeat = {person:'a',date:'2026-12-01',shift:'execute' as const}
+  expect(validateSchedule({...input,previous},[repeat]).some(issue => issue.code === 'switch-limit')).toBe(true)
+})
+
+test.each([4,5,7,8])('monthly night quota validates %i nights', count => {
+  const schedule = {...input,nightQuotaPeople:['a']}
+  const nights = monthDates(schedule.month).slice(0,count).map(date => ({person:'a',date,shift:'night' as const}))
+  expect(validateSchedule(schedule,nights).some(issue => issue.code === 'night-quota')).toBe(count < 5 || count > 7)
 })
 
 test('monthly fairness compares all dispatcher totals when range and other scores match', async () => {
