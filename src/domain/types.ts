@@ -13,6 +13,7 @@ export interface Assignment extends PersonDay { shift: Shift; locked?: boolean }
 export interface Leave extends PersonDay { label?: string }
 export interface ScheduleInput {
   month: string
+  calendar?: CalendarOverrides
   people: Person[]
   previous: Assignment[]
   previousLeave?: Leave[]

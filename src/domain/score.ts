@@ -1,10 +1,15 @@
-import { monthDates } from './calendar'
+import { getWorkdays, monthDates } from './calendar'
+import { officialCalendar } from './official-calendar'
 import { activityMap, advanceRun, initialRun, isOff } from './runs'
 import { cellKey, shifts } from './types'
 import type { Assignment, ScheduleInput } from './types'
 
 export const workCostUpper = (days: number) => days * 12
 export const rhythmCostUpper = (days: number, people: number) => Math.max(1,people * days * 4)
+
+export function hoursSpreadLimit(input: Pick<ScheduleInput, 'month' | 'calendar'>): number {
+  return getWorkdays(input.month, {...officialCalendar,...input.calendar}) * 8 / 5
+}
 
 export function scoreSchedule(input: ScheduleInput, assignments: Assignment[]) {
   const dates = monthDates(input.month)

@@ -58,3 +58,19 @@ test('a past night segment anchored to a departed worker cannot block the new ro
   const schedule = {...input,month:'2026-07',previous:[{person:'former',date:'2026-06-30',shift:'night' as const}]}
   expect(nightPatterns(['2026-06-30','2026-07-01','2026-07-02','2026-07-03','2026-07-04'],schedule)).toEqual([])
 })
+
+test('monthly hour spread must be strictly below 20% of the workday calendar', () => {
+  const people = [...input.people, {id:'b',name:'乙',group:'hkz' as const}]
+  const entries = [
+    {person:'a',date:'2026-02-02',shift:'early' as const},
+    {person:'a',date:'2026-02-03',shift:'early' as const},
+    {person:'a',date:'2026-02-04',shift:'early' as const},
+    {person:'a',date:'2026-02-05',shift:'early' as const},
+  ]
+  // Treat each February date as an explicit calendar entry to isolate the boundary.
+  const calendar = Object.fromEntries(monthDates('2026-02').map((date, index) => [date,index < 20]))
+  const standardMonth = {...input,month:'2026-02',people,calendar}
+  expect(validateSchedule(standardMonth,entries).some(issue => issue.code === 'hours-spread')).toBe(true)
+  expect(validateSchedule(standardMonth,entries.slice(0,3)).some(issue => issue.code === 'hours-spread')).toBe(false)
+  expect(validateSchedule({...standardMonth,calendar:{...calendar,'2026-02-21':true}},entries).some(issue => issue.code === 'hours-spread')).toBe(false)
+})

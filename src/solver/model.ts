@@ -1,7 +1,7 @@
 import { monthDates } from '../domain/calendar'
 import { advanceRun, initialRun, isOff, ruleViolation } from '../domain/runs'
 import type { Activity, Run } from '../domain/runs'
-import { rhythmCostUpper, workCostUpper } from '../domain/score'
+import { hoursSpreadLimit, rhythmCostUpper, workCostUpper } from '../domain/score'
 import { cellKey, shifts } from '../domain/types'
 import type { Assignment, ScheduleInput, Shift } from '../domain/types'
 import { nightPatterns, nightWeeks, slotsFor } from '../domain/validate'
@@ -131,6 +131,10 @@ export function makeModel(input: ScheduleInput, partial: boolean, dayLimit?: num
       if (choices.every(segment => segment.length)) people.forEach((_,i) => constraint([choices[0][i],choices[1][i]],'<=',1))
     }
     constraint(selectors,'=',1)
+  }
+
+  if (!partial && dayLimit === undefined && people.length > 1) {
+    constraint(['high','- low'],'<=',Math.ceil(hoursSpreadLimit(input))-1)
   }
 
   // Integer coefficients preserve exact equality for the tie-break solve.

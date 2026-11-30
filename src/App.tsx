@@ -4,7 +4,7 @@ import { getWorkdays, isWeekday, monthDates, nextMonth, weekday } from './domain
 import { officialCalendar, officialSources } from './domain/official-calendar'
 import { cellKey, shifts } from './domain/types'
 import type { Assignment, MonthRecord, PersonDay, ScheduleInput, Shift } from './domain/types'
-import { scoreSchedule } from './domain/score'
+import { hoursSpreadLimit, scoreSchedule } from './domain/score'
 import { groupNames, slotsFor, validateSchedule } from './domain/validate'
 import type { ImportPreview } from './excel/import'
 import type { SolveResult } from './solver/solve'
@@ -42,7 +42,7 @@ function blankNext(actual: MonthRecord): MonthRecord {
 }
 function asInput(record: MonthRecord, previous?: MonthRecord): ScheduleInput {
   const previousIds = new Set(previous?.people.map(person => person.id))
-  return {month:record.month,people:record.people,previous:previous?.assignments ?? [],previousLeave:previous?.leave,
+  return {month:record.month,calendar:record.calendar,people:record.people,previous:previous?.assignments ?? [],previousLeave:previous?.leave,
     previousPeople:[...previousIds], leave:record.leave,locked:record.assignments.filter(item => item.locked)}
 }
 
@@ -81,7 +81,7 @@ export default function App() {
   const leave = new Map(record?.leave.map(item => [cellKey(item),item]))
   const hours = new Map(record?.people.map(person => [person.id,0]))
   for (const item of record?.assignments ?? []) hours.set(item.person,(hours.get(item.person) ?? 0)+shifts[item.shift].hours)
-  const score = record && !issues.length && record.status === 'draft' ? scoreSchedule(asInput(record,previous),record.assignments) : undefined
+  const score = record && record.assignments.length > 0 && record.status === 'draft' ? scoreSchedule(asInput(record,previous),record.assignments) : undefined
   const missing = issues.filter(problem => problem.code === 'coverage').length
   const weekdayCount = record ? getWorkdays(record.month,{...officialCalendar,...record.calendar}) : 0
 
@@ -162,7 +162,7 @@ export default function App() {
         await persist({...record,assignments:result.assignments,issues:result.issues})
         setMessage(result.status === 'valid'
           ? `生成结束 · 班表通过校验${result.optimal ? '，已找到最优方案' : ''}。`
-          : `生成结束 · ${result.status === 'infeasible' ? '当前条件无法排满' : '限时内未找到合规方案'}，已保存可编辑草稿。`)
+          : `生成结束 · ${result.status === 'infeasible' ? '当前条件下没有合规方案' : '限时内未找到合规方案'}，已保存可编辑草稿。`)
       } catch(error) { report(error) }
       finally { finish() }
     }
@@ -226,7 +226,7 @@ export default function App() {
           <div><span>月标准工时</span><strong>{weekdayCount*8}<small> 小时</small></strong><p>{weekdayCount} 个工作日</p></div>
           <div><span>待补岗位</span><strong className={missing ? 'attention' : ''}>{missing}<small> 个</small></strong><p>{issues.length-missing} 项其他规则问题</p></div>
         </section>
-        {score && <div className="score-strip"><strong>排班评分 {score.score.toFixed(1)}</strong><span>工时均衡 {score.balanceScore.toFixed(1)}</span><span>轮休规律 {score.rhythmScore.toFixed(1)}</span><span>个人工时 {score.low}–{score.high} 小时</span><span>连续跨班 {score.switches} 次</span></div>}
+        {record && score && <div className="score-strip">{!issues.length && <><strong>排班评分 {score.score.toFixed(1)}</strong><span>工时均衡 {score.balanceScore.toFixed(1)}</span><span>轮休规律 {score.rhythmScore.toFixed(1)}</span></>}<span>个人工时 {score.low}–{score.high} 小时</span><span>工时差 {score.high-score.low} 小时 · 要求低于 {hoursSpreadLimit(record)} 小时</span><span>连续跨班 {score.switches} 次</span></div>}
         <section className="board">
           <div className="board-head">
             <div className="tabs">

@@ -1,5 +1,6 @@
 import { addDays, isWeekday, monthDates, needsNight, weekday } from './calendar'
 import { activityMap, advanceRun, initialRun, ruleViolation } from './runs'
+import { hoursSpreadLimit } from './score'
 import { cellKey, shifts } from './types'
 import type { Assignment, Group, Issue, ScheduleInput, Shift } from './types'
 
@@ -49,7 +50,7 @@ const ruleMessages: Record<string,string> = {
   'long-work':'连续上班超出上限', 'short-work':'连续上班少于该班种要求',
   switch:'连续上班期间只能在早班执行与中班辅助之间切换',
 }
-export function validateSchedule(input: ScheduleInput, assignments: Assignment[]): Issue[] {
+export function validateSchedule(input: ScheduleInput, assignments: Assignment[], {ignoreHoursSpread = false} = {}): Issue[] {
   const issues: Issue[] = []
   const say = (date: string, code: string, message: string, person?: string) => issues.push({date, code, message, person})
   const locks = new Map(input.locked.map(item => [cellKey(item),item.shift]))
@@ -108,6 +109,19 @@ export function validateSchedule(input: ScheduleInput, assignments: Assignment[]
       const second = new Set(nights.slice(split).filter(Boolean))
       return first.size <= 1 && second.size <= 1 && [...first].every(person => !second.has(person))
     })) say(week.find(date => date.startsWith(input.month))!, 'night-week', '当周晚班须由两人分担连续 2 晚和 3 晚')
+  }
+  if (!ignoreHoursSpread) {
+    const hours = new Map(input.people.filter(person => person.group !== 'leader').map(person => [person.id,0]))
+    for (const item of assignments) {
+      const total = hours.get(item.person)
+      if (total !== undefined && dates.includes(item.date)) hours.set(item.person,total + shifts[item.shift].hours)
+    }
+    const totals = [...hours.values()]
+    const difference = Math.max(...totals) - Math.min(...totals)
+    const limit = hoursSpreadLimit(input)
+    if (totals.length > 1 && difference >= limit) {
+      say(dates[0], 'hours-spread', `全月工时差为 ${difference} 小时，必须小于 ${limit} 小时（月标准工时的 20%）`)
+    }
   }
   return issues
 }

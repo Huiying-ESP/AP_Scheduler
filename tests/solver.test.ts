@@ -1,4 +1,6 @@
 import { expect, test } from 'vitest'
+import { monthDates } from '../src/domain/calendar'
+import { makeModel } from '../src/solver/model'
 import { solveSchedule } from '../src/solver/solve'
 import { validateSchedule } from '../src/domain/validate'
 import type { ScheduleInput } from '../src/domain/types'
@@ -23,3 +25,10 @@ test('month solver returns an independently valid schedule', async () => {
   expect(result.status).toBe('valid')
   expect(validateSchedule(input,result.assignments)).toEqual([])
 }, 30000)
+
+test('the complete solver model enforces an integer bound strictly below 20%', () => {
+  const calendar = Object.fromEntries(monthDates(input.month).map((date,index) => [date,index < 20]))
+  const schedule = {...input,calendar}
+  expect(makeModel(schedule,false).lp('feasible')).toMatch(/: \+ high - low <= 31\n/)
+  expect(makeModel(schedule,true).lp('draft')).not.toMatch(/: \+ high - low <= /)
+})

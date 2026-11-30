@@ -54,10 +54,22 @@ export async function solveSchedule(input: ScheduleInput, options: SolveOptions 
     if (end === dates.length) { seed = candidate; break }
     provisional = candidate.filter(item => item.date <= freeze)
   }
+  if (seed.length && !validateSchedule(input,seed,{ignoreHoursSpread:true}).length) {
+    const seedBalanceDeadline = Math.min(optimizationDeadline,performance.now() + 3000)
+    seed = balanceHours(input,seed,() => performance.now() >= seedBalanceDeadline)
+  }
   let issues = validateSchedule(input,seed)
   const initial = issues.length && remaining() > 0.01 ? run(model.lp('feasible'),remaining() * 0.8) : undefined
-  let assignments = initial ? read(initial,model) : seed.length ? seed : [...input.locked]
+  let assignments = seed.length ? seed : [...input.locked]
   issues = validateSchedule(input,assignments)
+  if (initial) {
+    const candidate = read(initial,model)
+    const problems = validateSchedule(input,candidate)
+    if (problems.length < issues.length) {
+      assignments = candidate
+      issues = problems
+    }
+  }
   if (!issues.length) {
     let optimal = false
     if (remaining() > 0.08) {

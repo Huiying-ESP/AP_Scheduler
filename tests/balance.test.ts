@@ -17,7 +17,7 @@ test('improves monthly hours without adding switches or worsening rest rhythm', 
   const preserved = { ...assignments[0], locked: true }
   assignments[0] = preserved
   const input = { ...fixtureInput, locked: [preserved] }
-  expect(validateSchedule(input, assignments)).toEqual([])
+  expect(validateSchedule(input, assignments).map(issue => issue.code)).toEqual(['hours-spread'])
   const before = scoreSchedule(input, assignments)
   const result = balanceHours(input, assignments, () => false)
   const after = scoreSchedule(input, result)

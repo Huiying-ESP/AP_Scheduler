@@ -47,12 +47,13 @@ function promisingExchanges(input: ScheduleInput, assignments: Assignment[], exp
       const firstTotal = totals[i]
       const secondTotal = totals[j]
       for (let start = 0; start < dates.length; start++) {
+        if (schedule[i][start]?.shift === schedule[j][start]?.shift) continue
         let delta = 0
         for (let end = start; end < dates.length; end++) {
           const change = dayChanges[end]
           if (change === null) break
           delta += change
-          if (!delta) continue
+          if (!delta || schedule[i][end]?.shift === schedule[j][end]?.shift) continue
           const a = firstTotal + delta
           const b = secondTotal - delta
           const nextSpread = Math.max(a,b,otherMax) - Math.min(a,b,otherMin)
@@ -82,7 +83,7 @@ export function balanceHours(input: ScheduleInput, initial: Assignment[], expire
         return occupied.get(cellKey({date:item.date,person:partner})) === item.shift ? item : {...item,person:partner}
       })
       const score = scoreSchedule(input,candidate)
-      if (score.switches > current.switches || score.rhythmScore < current.rhythmScore || validateSchedule(input,candidate).length) continue
+      if (score.switches > current.switches || score.rhythmScore < current.rhythmScore || validateSchedule(input,candidate,{ignoreHoursSpread:true}).length) continue
       assignments = candidate
       current = score
       improved = true
