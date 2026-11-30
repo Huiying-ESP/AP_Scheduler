@@ -13,7 +13,7 @@ interface Exchange {
   start: string
   end: string
   spread: number
-  squaredChange: number
+  differenceChange: number
 }
 
 function promisingExchanges(input: ScheduleInput, assignments: Assignment[], expired: () => boolean): Exchange[] {
@@ -57,15 +57,17 @@ function promisingExchanges(input: ScheduleInput, assignments: Assignment[], exp
           const a = firstTotal + delta
           const b = secondTotal - delta
           const nextSpread = Math.max(a,b,otherMax) - Math.min(a,b,otherMin)
-          const squaredChange = a*a + b*b - firstTotal*firstTotal - secondTotal*secondTotal
-          if (nextSpread < spread || (nextSpread === spread && squaredChange < 0)) {
-            candidates.push({first:first.id,second:second.id,start:dates[start],end:dates[end],spread:nextSpread,squaredChange})
+          const differenceChange = others.reduce((change, other) =>
+            change + Math.abs(a-other) + Math.abs(b-other) - Math.abs(firstTotal-other) - Math.abs(secondTotal-other),
+            Math.abs(a-b) - Math.abs(firstTotal-secondTotal))
+          if (nextSpread < spread || (nextSpread === spread && differenceChange < 0)) {
+            candidates.push({first:first.id,second:second.id,start:dates[start],end:dates[end],spread:nextSpread,differenceChange})
           }
         }
       }
     }
   }
-  return candidates.sort((a,b) => a.spread - b.spread || a.squaredChange - b.squaredChange)
+  return candidates.sort((a,b) => a.spread - b.spread || a.differenceChange - b.differenceChange)
 }
 
 export function balanceHours(input: ScheduleInput, initial: Assignment[], expired: () => boolean): Assignment[] {

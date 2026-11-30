@@ -1,7 +1,7 @@
 import loadHighs from 'highs'
 import type { Assignment, Issue, ScheduleInput } from '../domain/types'
 import { cellKey } from '../domain/types'
-import { scoreSchedule } from '../domain/score'
+import { prefersSchedule, scoreSchedule } from '../domain/score'
 import { monthDates } from '../domain/calendar'
 import { validateSchedule } from '../domain/validate'
 import { balanceHours } from './balance'
@@ -22,7 +22,10 @@ export async function solveSchedule(input: ScheduleInput, options: SolveOptions 
   const optimizationDeadline = deadline - Math.min(1500, seconds * 100)
   const remaining = () => Math.max(0,(optimizationDeadline - performance.now()) / 1000)
   const model = makeModel(input,false)
-  const run = (lp: string, time: number) => highs.solve(lp,{time_limit:Math.max(0.01,time),output_flag:false})
+  const run = (lp: string, time: number, exact = false) => highs.solve(lp,{
+    time_limit:Math.max(0.01,time),output_flag:false,
+    ...(exact && {mip_rel_gap:0,mip_abs_gap:0}),
+  })
   type Result = ReturnType<typeof run>
   const read = (result: Result, source: typeof model, locks = input.locked): Assignment[] => {
     const assignments: Assignment[] = [...locks.map(item => ({...item,locked:true}))]
@@ -78,15 +81,15 @@ export async function solveSchedule(input: ScheduleInput, options: SolveOptions 
       const incumbent = scoreSchedule(input,assignments)
       const better = scoreSchedule(input,candidate)
       if (!validateSchedule(input,candidate).length &&
-        (better.cost < incumbent.cost || (better.cost === incumbent.cost && better.switches < incumbent.switches))) assignments = candidate
+        prefersSchedule(better,incumbent)) assignments = candidate
       const score = scoreSchedule(input,assignments)
       optimal = improved.Status === 'Optimal' && Math.abs((improved.ObjectiveValue ?? Infinity) - score.cost) < 0.01
       if (remaining() > 0.08) {
-        const tie = run(model.lp('switch',score.cost),remaining())
+        const tie = run(model.lp('switch',score.cost),remaining(),true)
         const tied = read(tie,model)
         const tiedScore = scoreSchedule(input,tied)
         if (!validateSchedule(input,tied).length &&
-          (tiedScore.cost < score.cost || (tiedScore.cost === score.cost && tiedScore.switches < score.switches))) assignments = tied
+          prefersSchedule(tiedScore,score)) assignments = tied
         optimal = optimal && tie.Status === 'Optimal'
       } else optimal = false
     }

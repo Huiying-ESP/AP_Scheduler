@@ -74,3 +74,14 @@ test('monthly hour spread must be strictly below 20% of the workday calendar', (
   expect(validateSchedule(standardMonth,entries.slice(0,3)).some(issue => issue.code === 'hours-spread')).toBe(false)
   expect(validateSchedule({...standardMonth,calendar:{...calendar,'2026-02-21':true}},entries).some(issue => issue.code === 'hours-spread')).toBe(false)
 })
+
+test('monthly fairness compares all dispatcher totals when range and other scores match', async () => {
+  const { monthlyHoursDifference, prefersSchedule } = await import('../src/domain/score')
+  const original = [144,144,160,176,176]
+  const balanced = [144,156,160,164,176]
+  const common = {cost:100,switches:4,low:144,high:176}
+  const first = {...common,hoursDifference:monthlyHoursDifference(original)}
+  const second = {...common,hoursDifference:monthlyHoursDifference(balanced)}
+  expect(prefersSchedule(second,first)).toBe(true)
+  expect(prefersSchedule({...second,switches:5},first)).toBe(false)
+})

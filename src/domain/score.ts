@@ -11,6 +11,19 @@ export function hoursSpreadLimit(input: Pick<ScheduleInput, 'month' | 'calendar'
   return getWorkdays(input.month, {...officialCalendar,...input.calendar}) * 8 / 5
 }
 
+export function monthlyHoursDifference(hours: number[]): number {
+  return hours.reduce((total, value, index) =>
+    total + hours.slice(index + 1).reduce((sum, other) => sum + Math.abs(value - other), 0), 0)
+}
+
+type ScheduleRank = Pick<ReturnType<typeof scoreSchedule>, 'cost' | 'switches' | 'low' | 'high' | 'hoursDifference'>
+
+export function prefersSchedule(candidate: ScheduleRank, current: ScheduleRank): boolean {
+  const order = candidate.cost - current.cost || candidate.switches - current.switches ||
+    (candidate.high - candidate.low) - (current.high - current.low) || candidate.hoursDifference - current.hoursDifference
+  return order < 0
+}
+
 export function scoreSchedule(input: ScheduleInput, assignments: Assignment[]) {
   const dates = monthDates(input.month)
   const people = input.people.filter(person => person.group !== 'leader')
@@ -38,7 +51,7 @@ export function scoreSchedule(input: ScheduleInput, assignments: Assignment[]) {
   const balanceScore = 100 * (1 - (high-low) / hoursUpper)
   const rhythmScore = 100 * (1 - rhythm / rhythmUpper)
   return {
-    low, high, balanceScore, rhythmScore, switches,
+    low, high, balanceScore, rhythmScore, switches, hoursDifference:monthlyHoursDifference(hours),
     cost: (high-low)*rhythmUpper + rhythm*hoursUpper,
     score: (balanceScore+rhythmScore)/2,
   }

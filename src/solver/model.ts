@@ -17,6 +17,7 @@ export function makeModel(input: ScheduleInput, partial: boolean, dayLimit?: num
   const rows: string[] = []
   const binaries: string[] = []
   const secondary: Terms = []
+  const monthlyHours: Terms[] = []
   const rhythm: Terms = []
   const staffing: Terms = []
   const variables: {name:string; item:Assignment}[] = []
@@ -80,6 +81,7 @@ export function makeModel(input: ScheduleInput, partial: boolean, dayLimit?: num
       }
       layer = nextLayer
     }
+    monthlyHours.push(hours)
     if (people.length > 1) {
       constraint([...hours,'- high'],'<=',0)
       constraint([...hours,'- low'],'>=',0)
@@ -148,9 +150,26 @@ export function makeModel(input: ScheduleInput, partial: boolean, dayLimit?: num
     }),
   ]
   function lp(stage: 'feasible' | 'score' | 'switch' | 'draft', scoreLimit?: number): string {
-    const objective = stage === 'score' ? fullCost : stage === 'switch' ? secondary : stage === 'draft' ? minus(staffing) : []
+    const tieRows: string[] = []
+    const tieCost: Terms = []
+    if (stage === 'switch') {
+      monthlyHours.forEach((hours,index) => {
+        tieRows.push(`monthly_${index}: ${expression([...hours,`- person_hours_${index}`])} = 0`)
+        for (let other = 0; other < index; other++) {
+          const gap = `gap_${index}_${other}`
+          tieCost.push(gap)
+          tieRows.push(`gap_a_${gap}: person_hours_${index} - person_hours_${other} - ${gap} <= 0`)
+          tieRows.push(`gap_b_${gap}: person_hours_${other} - person_hours_${index} - ${gap} <= 0`)
+        }
+      })
+      const gapWeight = tieCost.length * hoursUpper + 1
+      const switchWeight = hoursUpper * gapWeight + gapWeight
+      if (people.length > 1) tieCost.push(weight(gapWeight,'high'),`- ${gapWeight} low`)
+      tieCost.push(...secondary.map(name => weight(switchWeight,name)))
+    }
+    const objective = stage === 'score' ? fullCost : stage === 'switch' ? tieCost : stage === 'draft' ? minus(staffing) : []
     const scoreRow = scoreLimit === undefined || !fullCost.length ? '' : `\nscore_bound: ${expression(fullCost)} <= ${scoreLimit}`
-    return `Minimize\nobj: ${expression(objective)}\nSubject To\n${rows.join('\n')}${scoreRow}\nBounds\nzero = 0\n0 <= high <= ${hoursUpper}\n0 <= low <= ${hoursUpper}\n${binaries.length ? 'Binary\n'+binaries.join('\n')+'\n' : ''}End\n`
+    return `Minimize\nobj: ${expression(objective)}\nSubject To\n${[...rows,...tieRows].join('\n')}${scoreRow}\nBounds\nzero = 0\n0 <= high <= ${hoursUpper}\n0 <= low <= ${hoursUpper}\n${binaries.length ? 'Binary\n'+binaries.join('\n')+'\n' : ''}End\n`
   }
   return { lp, variables, leaderAssignments }
 }
