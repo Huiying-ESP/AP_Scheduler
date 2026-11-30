@@ -5,7 +5,7 @@ import { officialCalendar, officialSources } from './domain/official-calendar'
 import { cellKey, shifts } from './domain/types'
 import type { Assignment, MonthRecord, PersonDay, ScheduleInput, Shift } from './domain/types'
 import { hoursSpreadLimit, scoreSchedule } from './domain/score'
-import { groupNames, slotsFor, validateSchedule } from './domain/validate'
+import { groupNames, isHardScheduleIssue, slotsFor, validateSchedule } from './domain/validate'
 import type { ImportPreview } from './excel/import'
 import type { SolveResult } from './solver/solve'
 import { listMonths, loadMonth, saveMonth, saveMonths } from './storage'
@@ -110,6 +110,8 @@ export default function App() {
   const hours = new Map(record?.people.map(person => [person.id,0]))
   for (const item of record?.assignments ?? []) hours.set(item.person,(hours.get(item.person) ?? 0)+shifts[item.shift].hours)
   const score = record && record.assignments.length > 0 && record.status === 'draft' ? scoreSchedule(asInput(record,nightQuotaPeople,previous),record.assignments) : undefined
+  const hardIssues = issues.filter(isHardScheduleIssue)
+  const blocksExport = record?.status === 'draft' && hardIssues.length > 0
   const missing = issues.filter(problem => problem.code === 'coverage').length
   const weekdayCount = record ? getWorkdays(record.month,{...officialCalendar,...record.calendar}) : 0
 
@@ -187,17 +189,25 @@ export default function App() {
       try {
         if (!data.result) throw new Error(data.error ?? '计算没有返回结果')
         const {result} = data
-        await persist({...record,assignments:result.assignments,issues:result.issues,relaxed:result.relaxed})
+        const problem = result.status === 'infeasible' ? '当前条件下没有合规方案' : '限时内未找到合规方案'
+        const checked = validateSchedule({...asInput(record,nightQuotaPeople,previous),relaxed:result.relaxed},result.assignments)
+        if (!result.assignments.length || checked.some(isHardScheduleIssue) || (result.status === 'valid' && checked.length)) {
+          const reasons = result.issues.filter(isHardScheduleIssue).map(issue => issue.message)
+          setFailure(`生成结束 · ${problem}，原草稿已保留。工时差上限为 ${hoursSpreadLimit(record)} 小时。${reasons.length ? '求解检查：' + [...new Set(reasons)].slice(0,3).join('；') : ''}`)
+          setPanel('issues')
+          return
+        }
+        await persist({...record,assignments:result.assignments,issues:checked,relaxed:result.relaxed})
         setMessage(result.status === 'valid'
           ? `生成结束 · 班表通过校验${result.relaxed ? '（次要轮休条件已放宽）' : ''}${result.optimal ? '，已找到最优方案' : ''}。`
-          : `生成结束 · ${result.status === 'infeasible' ? '当前条件下没有合规方案' : '限时内未找到合规方案'}，已保存可编辑草稿。`)
+          : `生成结束 · ${problem}，已保存满足硬约束的待补班草稿。`)
       } catch(error) { report(error) }
       finally { finish() }
     }
     instance.postMessage({id:1,input:asInput(record,nightQuotaPeople,previous)})
   }
   async function exportFile() {
-    if (!record) return
+    if (!record || blocksExport) return
     const {exportWorkbook} = await import('./excel/export')
     const bytes = await exportWorkbook({...record,issues})
     const url = URL.createObjectURL(new Blob([bytes],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}))
@@ -240,7 +250,7 @@ export default function App() {
           </div></div>
           <div className="actions">
             <button className="button" onClick={() => upload.current?.click()} disabled={busy || reading}><Icon name="upload"/>导入 Excel</button>
-            <button className="button" onClick={() => exportFile().catch(report)} disabled={busy}><Icon name="download"/>导出 Excel</button>
+            <button className="button" onClick={() => exportFile().catch(report)} disabled={busy || blocksExport}><Icon name="download"/>导出 Excel</button>
             {record.status === 'draft'
               ? busy ? <button className="button primary" onClick={() => {worker.current?.terminate();worker.current=null;setBusy(false);setMessage('已取消生成。')}}>取消生成</button>
                 : <button className="button primary" disabled={!previous} onClick={generate}><Icon name="spark"/>生成排班</button>
@@ -248,6 +258,8 @@ export default function App() {
           </div>
         </section>
         {(message || busy || failure) && <div className={`notice ${failure ? 'error' : ''}`} role="status"><Icon name="info"/>{failure || (busy ? '正在计算排班，必要时会继续尝试放宽次要轮休条件。' : message)}</div>}
+        {record.status === 'draft' && record.assignments.length > 0 && hardIssues.length > 0 &&
+          <div className="notice error" role="alert"><Icon name="info"/>当前草稿违反硬约束，无法确认或导出。{hardIssues.find(issue => issue.code === 'hours-spread')?.message ?? '请查看排班校验。'}</div>}
         {record.relaxed && <p className="notice">本班表采用放宽的轮休：日班 2–6 天、休息 1–5 天，晚班可分成 1–3 晚一段。三项硬约束和晚班后休息要求继续生效。</p>}
         <section className="metrics"  aria-label="排班摘要">
           <div><span>排班人员</span><strong>{record.people.length}<small> 人</small></strong><p>含 Team Leader</p></div>
@@ -255,7 +267,7 @@ export default function App() {
           <div><span>月标准工时</span><strong>{weekdayCount*8}<small> 小时</small></strong><p>{weekdayCount} 个工作日</p></div>
           <div><span>待补岗位</span><strong className={missing ? 'attention' : ''}>{missing}<small> 个</small></strong><p>{issues.length-missing} 项其他规则问题</p></div>
         </section>
-        {record && score && <div className="score-strip">{!issues.length && <><strong>排班评分 {score.score.toFixed(1)}</strong><span>工时均衡 {score.balanceScore.toFixed(1)}</span><span>轮休规律 {score.rhythmScore.toFixed(1)}</span></>}<span>个人工时 {score.low}–{score.high} 小时</span><span>工时差 {score.high-score.low} 小时 · 上限 {hoursSpreadLimit(record)} 小时</span><span>连续跨班 {score.switches} 次</span></div>}
+        {record && score && <div className="score-strip">{!issues.length && <><strong>排班评分 {score.score.toFixed(1)}</strong><span>工时均衡 {score.balanceScore.toFixed(1)}</span><span>轮休规律 {score.rhythmScore.toFixed(1)}</span></>}<span>个人工时 {score.low}–{score.high} 小时</span><span className={hardIssues.some(issue => issue.code === 'hours-spread') ? 'attention' : undefined}>工时差 {score.high-score.low} 小时 · 上限 {hoursSpreadLimit(record)} 小时</span><span>连续跨班 {score.switches} 次</span></div>}
         <section className="board">
           <div className="board-head">
             <div className="tabs">

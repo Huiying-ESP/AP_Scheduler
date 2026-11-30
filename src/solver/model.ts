@@ -50,7 +50,7 @@ export function makeModel(input: ScheduleInput, partial: boolean, dayLimit?: num
         const outgoing: Terms = []
         for (const activity of allowed) {
           const violation = ruleViolation(run,activity,dayIndex === 0 ? date : undefined,input.relaxed)
-          if (violation && (!lock || (violation === 'switch-limit' && !partial))) continue
+          if (violation && (!lock || violation === 'switch-limit')) continue
           const next = advanceRun(run, activity)
           const nextKey = stateKey(next)
           const arc = `a${arcNumber++}`
@@ -86,13 +86,10 @@ export function makeModel(input: ScheduleInput, partial: boolean, dayLimit?: num
       layer = nextLayer
     }
     if (input.nightQuotaPeople?.includes(person.id)) {
-      const fixedNights = input.locked.filter(item => item.person === person.id &&
-        item.shift === 'night' && days.includes(item.date)).length
-      constraint(nights,'<=',partial ? Math.max(monthlyNightQuota.max,fixedNights) : monthlyNightQuota.max)
-      // Give rolling prefixes a quota target so irrevocable early weeks do not leave too few nights.
-      // A failed prefix is only a heuristic failure; the complete solve independently enforces the exact minimum.
+      constraint(nights,'<=',monthlyNightQuota.max)
+      // Guide rolling prefixes without changing the exact minimum in a full-month model.
       const minimum = Math.floor(monthlyNightQuota.min * days.length / month.length)
-      if (!partial && minimum > 0) constraint(nights,'>=',minimum)
+      if (minimum > 0) constraint(nights,'>=',minimum)
     }
     monthlyHours.push(hours)
     if (people.length > 1) {
@@ -148,7 +145,7 @@ export function makeModel(input: ScheduleInput, partial: boolean, dayLimit?: num
     constraint(selectors,'=',1)
   }
 
-  if (!partial && dayLimit === undefined && people.length > 1) {
+  if (dayLimit === undefined && people.length > 1) {
     constraint(['high','- low'],'<=',Math.floor(hoursSpreadLimit(input)))
   }
 

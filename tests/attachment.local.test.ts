@@ -1,6 +1,7 @@
 import {readFileSync} from 'node:fs'
 import {expect,test} from 'vitest'
 import {importWorkbook} from '../src/excel/import'
+import {isHardScheduleIssue,validateSchedule} from '../src/domain/validate'
 import {solveSchedule} from '../src/solver/solve'
 test.skipIf(!process.env.AP_WORKBOOK)('validate privately supplied workbook',async () => {
   const file = readFileSync(process.env.AP_WORKBOOK!)
@@ -11,9 +12,13 @@ test.skipIf(!process.env.AP_WORKBOOK)('validate privately supplied workbook',asy
   expect(target?.leave.length).toBe(40)
   expect(target?.leave.filter(l=>target.assignments.some(a=>a.person===l.person&&a.date===l.date))).toHaveLength(0)
   expect(warnings[0]).toContain('30')
-  const result = await solveSchedule({month:target!.month,people:target!.people,previous:actual.assignments,previousLeave:actual.leave,
-    previousPeople:actual.people.map(p=>p.id),leave:target!.leave,locked:target!.assignments},{seconds:30})
-  expect(result.assignments.length).toBeGreaterThan(target!.assignments.length)
+  const input = {month:target!.month,people:target!.people,previous:actual.assignments,previousLeave:actual.leave,
+    previousPeople:actual.people.map(p=>p.id),nightQuotaPeople:target!.people.filter(p=>p.excelColumn===7 || p.excelColumn===8).map(p=>p.id),
+    leave:target!.leave,locked:target!.assignments}
+  const result = await solveSchedule(input,{seconds:30,relaxationSeconds:24})
+  if (result.assignments.length) {
+    expect(validateSchedule({...input,relaxed:result.relaxed},result.assignments).filter(isHardScheduleIssue)).toEqual([])
+    expect(result.assignments.filter(a=>a.locked)).toHaveLength(target!.assignments.length)
+  } else expect(result.status).not.toBe('valid')
   expect(result.issues.some(issue => issue.code === 'switch' && issue.date === '2026-12-01')).toBe(false)
-  expect(result.assignments.filter(a=>a.locked)).toHaveLength(target!.assignments.length)
-},40000)
+},65000)

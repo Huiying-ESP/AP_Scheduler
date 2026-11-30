@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test'
 import ExcelJS from 'exceljs'
 import { monthDates } from '../../src/domain/calendar'
 
-test('import, edit and lock, persist, generate, and download a conflict draft', async ({page}) => {
+test('import, edit and lock, persist and export a draft that meets the hard constraints', async ({page}) => {
   test.setTimeout(65_000)
   const book = new ExcelJS.Workbook()
   const sheet = book.addWorksheet('11月')
@@ -36,9 +36,43 @@ test('import, edit and lock, persist, generate, and download a conflict draft', 
   await expect(page.getByRole('checkbox',{name:'甲',exact:true})).toBeChecked()
   await page.getByRole('button',{name:'取消',exact:true}).click()
   await page.getByRole('button',{name:'生成排班'}).click()
-  await expect(page.getByText(/生成结束/)).toBeVisible({timeout:45000})
+  await expect(page.getByText(/生成结束/)).toBeVisible({timeout:55000})
+  await page.getByRole('button',{name:'月度班表'}).click()
   await expect(page.getByRole('button',{name:'2026-12-01 甲',exact:true})).toContainText('早班执行')
-  const downloadPromise = page.waitForEvent('download')
+  await expect(page.getByText(/已保存满足硬约束的待补班草稿/)).toBeVisible()
+  await expect(page.getByRole('button',{name:'确认班表'})).toBeDisabled()
+  const download = page.waitForEvent('download')
   await page.getByRole('button',{name:'导出 Excel'}).click()
-  expect((await downloadPromise).suggestedFilename()).toMatch(/待处理草稿\.xlsx$/)
+  expect((await download).suggestedFilename()).toMatch(/待处理草稿\.xlsx$/)
+})
+
+test('an existing 120-hour spread is flagged and cannot be confirmed or exported', async ({page}) => {
+  const book = new ExcelJS.Workbook()
+  for (const month of ['2026-11','2026-12']) {
+    const sheet = book.addWorksheet(month)
+    sheet.getCell('C1').value = '领班'
+    sheet.getCell('D1').value = '甲'
+    sheet.getCell('J1').value = '乙'
+    monthDates(month).forEach((date,index) => {
+      sheet.getCell(index+2,2).value = new Date(date)
+      if (month === '2026-12') {
+        if (index < 10) sheet.getCell(index+2,4).value = '早班执行'
+        sheet.getCell(index+2,10).value = '请假'
+      }
+    })
+  }
+  await page.goto('./')
+  await page.locator('input[type=file]').setInputFiles({
+    name:'工时超限.xlsx',
+    mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    buffer:Buffer.from(await book.xlsx.writeBuffer() as ArrayBuffer),
+  })
+  await page.getByRole('button',{name:'确认导入'}).click()
+  await expect(page.getByRole('alert')).toContainText('全月工时差为 120 小时，不得超过 27.6 小时')
+  await expect(page.getByRole('button',{name:'确认班表'})).toBeDisabled()
+  await expect(page.getByRole('button',{name:'导出 Excel'})).toBeDisabled()
+  await page.getByRole('button',{name:'生成排班'}).click()
+  await expect(page.getByText(/原草稿已保留/)).toBeVisible({timeout:55000})
+  await expect(page.getByRole('alert')).toContainText('全月工时差为 120 小时')
+  await expect(page.getByRole('button',{name:'导出 Excel'})).toBeDisabled()
 })

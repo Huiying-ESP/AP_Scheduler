@@ -26,11 +26,11 @@ test('month solver returns an independently valid schedule', async () => {
   expect(validateSchedule(input,result.assignments)).toEqual([])
 }, 30000)
 
-test('the complete solver model enforces the inclusive 15% bound', () => {
+test('both complete and draft models enforce the inclusive 15% bound', () => {
   const calendar = Object.fromEntries(monthDates(input.month).map((date,index) => [date,index < 20]))
   const schedule = {...input,calendar}
   expect(makeModel(schedule,false).lp('feasible')).toMatch(/: \+ high - low <= 24\n/)
-  expect(makeModel(schedule,true).lp('draft')).not.toMatch(/: \+ high - low <= /)
+  expect(makeModel(schedule,true).lp('draft')).toMatch(/: \+ high - low <= 24\n/)
 })
 
 test('monthly solver applies both personal night quotas', async () => {
@@ -44,3 +44,14 @@ test('monthly solver applies both personal night quotas', async () => {
     expect(count).toBeLessThanOrEqual(7)
   }
 },40000)
+
+test('infeasible inputs never return a generated draft that exceeds the hours cap', async () => {
+  const people = [input.people[1],input.people[2]]
+  const dates = monthDates(input.month)
+  const locked = dates.slice(0,10).map(date => ({person:people[0].id,date,shift:'execute' as const,locked:true}))
+  const leave = dates.map(date => ({person:people[1].id,date}))
+  const result = await solveSchedule({...input,people,locked,leave},{seconds:2,relaxationSeconds:2})
+  expect(result.status).toBe('infeasible')
+  expect(result.issues.some(issue => issue.code === 'hours-spread')).toBe(true)
+  expect(result.assignments).toEqual([])
+})

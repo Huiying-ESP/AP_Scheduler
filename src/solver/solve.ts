@@ -3,7 +3,7 @@ import type { Assignment, Issue, ScheduleInput } from '../domain/types'
 import { cellKey } from '../domain/types'
 import { prefersSchedule, scoreSchedule } from '../domain/score'
 import { monthDates } from '../domain/calendar'
-import { validateSchedule } from '../domain/validate'
+import { isHardScheduleIssue, validateSchedule } from '../domain/validate'
 import { balanceHours } from './balance'
 import { makeModel } from './model'
 
@@ -21,7 +21,10 @@ export async function solveSchedule(input: ScheduleInput, options: SolveOptions 
   const strict = await solveRules({...input,relaxed:false},options,seconds <= 0)
   if (strict.status === 'valid' || seconds <= 0) return strict
   const relaxed = await solveRules({...input,relaxed:true},{...options,seconds})
-  if (relaxed.status === 'valid' || relaxed.issues.length < strict.issues.length)
+  if (relaxed.status === 'valid' ||
+    (relaxed.assignments.length > 0 && strict.assignments.length === 0) ||
+    (relaxed.issues.length < strict.issues.length &&
+      (relaxed.assignments.length > 0 || strict.assignments.length === 0)))
     return {...relaxed,relaxed:true}
   return {...strict,status:relaxed.status}
 }
@@ -127,10 +130,11 @@ async function solveRules(input: ScheduleInput, options: SolveOptions, allowDraf
     const attempt = run(partial.lp('draft'),remaining())
     const candidate = read(attempt,partial)
     const problems = validateSchedule(input,candidate)
-    if (problems.length < issues.length) {
+    if (!problems.some(isHardScheduleIssue) && (issues.some(isHardScheduleIssue) || problems.length < issues.length)) {
       assignments = candidate
       issues = problems
     }
   }
+  if (issues.some(isHardScheduleIssue)) return {status,assignments:[],issues}
   return {status:issues.length ? status : 'valid',assignments,issues}
 }

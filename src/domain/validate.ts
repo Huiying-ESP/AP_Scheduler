@@ -52,6 +52,10 @@ const ruleMessages: Record<string,string> = {
   'switch-limit':'连续上班轮次最多换班一次',
   switch:'连续上班期间只能在早班执行与中班辅助之间切换',
 }
+export function isHardScheduleIssue(issue: Issue): boolean {
+  return issue.code === 'hours-spread' || issue.code === 'night-quota' || issue.code === 'switch-limit'
+}
+
 export function validateSchedule(input: ScheduleInput, assignments: Assignment[], {ignoreHoursSpread = false} = {}): Issue[] {
   const issues: Issue[] = []
   const say = (date: string, code: string, message: string, person?: string) => issues.push({date, code, message, person})
