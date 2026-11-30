@@ -4,6 +4,7 @@ import { cellKey } from '../domain/types'
 import { scoreSchedule } from '../domain/score'
 import { monthDates } from '../domain/calendar'
 import { validateSchedule } from '../domain/validate'
+import { balanceHours } from './balance'
 import { makeModel } from './model'
 
 export interface SolveOptions { seconds?: number; wasmUrl?: string }
@@ -18,7 +19,8 @@ export async function solveSchedule(input: ScheduleInput, options: SolveOptions 
   const highs = await loadHighs(options.wasmUrl ? { locateFile: () => options.wasmUrl! } : undefined)
   const seconds = Math.max(0.05, options.seconds ?? 30)
   const deadline = performance.now() + seconds * 1000
-  const remaining = () => Math.max(0,(deadline - performance.now()) / 1000)
+  const optimizationDeadline = deadline - Math.min(1500, seconds * 100)
+  const remaining = () => Math.max(0,(optimizationDeadline - performance.now()) / 1000)
   const model = makeModel(input,false)
   const run = (lp: string, time: number) => highs.solve(lp,{time_limit:Math.max(0.01,time),output_flag:false})
   type Result = ReturnType<typeof run>
@@ -76,7 +78,8 @@ export async function solveSchedule(input: ScheduleInput, options: SolveOptions 
         optimal = optimal && tie.Status === 'Optimal'
       } else optimal = false
     }
-    return {status:'valid',assignments,issues:[],optimal}
+    const balanced = balanceHours(input,assignments,() => performance.now() >= deadline)
+    return {status:'valid',assignments:balanced,issues:[],optimal:optimal && balanced === assignments}
   }
   const status = initial?.Status === 'Infeasible' ? 'infeasible' : 'timed-out'
   if (remaining() > 0.08) {

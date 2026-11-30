@@ -1,0 +1,77 @@
+{
+  "input": {
+    "month": "2026-02",
+    "previous": [],
+    "leave": [],
+    "locked": [],
+    "people": [
+      {
+        "id": "lead",
+        "name": "领班",
+        "group": "leader"
+      },
+      {
+        "id": "h0",
+        "name": "沪0",
+        "group": "hkz"
+      },
+      {
+        "id": "h1",
+        "name": "沪1",
+        "group": "hkz"
+      },
+      {
+        "id": "h2",
+        "name": "沪2",
+        "group": "hkz"
+      },
+      {
+        "id": "h3",
+        "name": "沪3",
+        "group": "hkz"
+      },
+      {
+        "id": "h4",
+        "name": "沪4",
+        "group": "hkz"
+      },
+      {
+        "id": "h5",
+        "name": "沪5",
+        "group": "hkz"
+      },
+      {
+        "id": "l0",
+        "name": "鲁0",
+        "group": "lsw"
+      },
+      {
+        "id": "l1",
+        "name": "鲁1",
+        "group": "lsw"
+      },
+      {
+        "id": "l2",
+        "name": "鲁2",
+        "group": "lsw"
+      },
+      {
+        "id": "l3",
+        "name": "鲁3",
+        "group": "lsw"
+      }
+    ]
+  },
+  "rows": {
+    "h0": "----nnn---aaa----aaaa---aaa-",
+    "h1": "--nn----mem--mmem--nn----mem",
+    "h2": "eem--eeee--meee---mmmmm---nn",
+    "h3": "---eemmm----nn---meee--nnn--",
+    "h4": "aaaaa----meem--mee---eeme---",
+    "h5": "mmemm----nnn----nnn----ememe",
+    "l0": "----mmeem----aaaa----aaa---a",
+    "l1": "meme---memee--emem--mmeme--e",
+    "l2": "---meem--emmem--meme---emee-",
+    "l3": "eme--aaaaa--meme--emeem--mmm"
+  }
+}
